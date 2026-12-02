@@ -1,0 +1,29 @@
+--- a/drivers/net/ppp/ppp_generic.c
++++ b/drivers/net/ppp/ppp_generic.c
+@@ -3602,18 +3602,21 @@
+ ppp_disconnect_channel(struct channel *pch)
+ {
+ 	struct ppp *ppp;
++	struct net_device *notify_dev = NULL;
+ 	int err = -EINVAL;
+ 
+ 	spin_lock(&pch->upl);
+ 	ppp = rcu_replace_pointer(pch->ppp, NULL, lockdep_is_held(&pch->upl));
+-	if (ppp && ppp->dev)
+-		dev_hold(ppp->dev);
++	if (ppp && ppp->dev) {
++		notify_dev = ppp->dev;
++		dev_hold(notify_dev);
++	}
+ 	spin_unlock(&pch->upl);
+ 	if (ppp) {
+-		if (ppp->dev) {
++		if (notify_dev) {
+ 			raw_notifier_call_chain(&ppp_channel_connection_notifier_list,
+-					   PPP_CHANNEL_DISCONNECT, ppp->dev);
+-			dev_put(ppp->dev);
++					   PPP_CHANNEL_DISCONNECT, notify_dev);
++			dev_put(notify_dev);
+ 		}
+ 
+ 		/* remove it from the ppp unit's list */

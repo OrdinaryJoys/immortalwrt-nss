@@ -1,0 +1,34 @@
+--- a/drivers/remoteproc/qcom_q6v5_wcss.c
++++ b/drivers/remoteproc/qcom_q6v5_wcss.c
+@@ -20,10 +20,7 @@
+ 		ret = qcom_scm_pas_auth_and_reset(WCNSS_PAS_ID);
+ 		if (ret) {
+ 			dev_err(wcss->dev, "wcss_reset failed\n");
+-			qcom_q6v5_unprepare(&wcss->q6v5);
+-			if (wcss->qdss_clk)
+-				clk_disable_unprepare(wcss->qdss_clk);
+-			return ret;
++			goto err_qdss;
+ 		}
+ 		goto wait_for_reset;
+ 	}
+@@ -32,7 +29,7 @@
+ 	ret = reset_control_deassert(wcss->wcss_reset);
+ 	if (ret) {
+ 		dev_err(wcss->dev, "wcss_reset failed\n");
+-		return ret;
++		goto err_qdss;
+ 	}
+ 
+ 	ret = reset_control_deassert(wcss->wcss_q6_reset);
+@@ -58,5 +55,10 @@
+ wcss_reset:
+ 	reset_control_assert(wcss->wcss_reset);
+ 
++err_qdss:
++	if (wcss->qdss_clk)
++		clk_disable_unprepare(wcss->qdss_clk);
++	qcom_q6v5_unprepare(&wcss->q6v5);
++
+ 	return ret;
+ }
