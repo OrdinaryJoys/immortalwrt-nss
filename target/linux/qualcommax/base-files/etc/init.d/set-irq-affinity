@@ -331,9 +331,7 @@ start_rps() {
 	sock_flow_entries=65535
 	cpu_mask="$(get_cpu_mask)"
 	if applied=$(apply_queue_policy); then result=0; else result=$?; fi
-	if [ "$result" = 0 ]; then
-		logger -t set-irq-affinity "RPS event re-assert: $applied RX queue(s), complete policy, mask=$cpu_mask" || :
-	else
+	if [ "$result" != 0 ]; then
 		logger -t set-irq-affinity -p user.warn \
 			"RPS event re-assert failed: incomplete policy, $applied RX queue(s) verified, mask=$cpu_mask" || :
 	fi

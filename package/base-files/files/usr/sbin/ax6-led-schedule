@@ -93,6 +93,8 @@ restore_state() {
 
 led_off() {
 	local led
+	# Already forced off: avoid re-writing sysfs and logging every cron tick.
+	[ "$(mode_now)" = "off" ] && return 0
 	# Save the normal LED configuration only before the first forced change.
 	capture_state
 	for led in $(led_list); do
