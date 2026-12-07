@@ -36,13 +36,13 @@ for dev in $(uci show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.=]*\)=wif
 	uci set wireless.$dev.noscan='0'
 done
 
-# LED: schedule enabled; use cron, not the old procd daemon
+# LED: schedule enabled; procd daemon avoids per-minute cron.err noise.
 uci set ax6_led.schedule.enabled='1'
 mkdir -p /etc/crontabs
-grep -q 'ax6-led-schedule run' /etc/crontabs/root 2>/dev/null || \
-	echo '* * * * * /usr/sbin/ax6-led-schedule run >/dev/null 2>&1' >> /etc/crontabs/root
+# Remove legacy per-minute cron injection from restored/older configuration.
+sed -i '/ax6-led-schedule run/d' /etc/crontabs/root 2>/dev/null || true
 chmod 600 /etc/crontabs/root 2>/dev/null || true
-[ -x /etc/init.d/ax6-led-schedule ] && /etc/init.d/ax6-led-schedule disable 2>/dev/null || true
+[ -x /etc/init.d/ax6-led-schedule ] && /etc/init.d/ax6-led-schedule enable 2>/dev/null || true
 [ -x /etc/init.d/cron ] && /etc/init.d/cron enable 2>/dev/null || true
 
 # OpenClash is disabled by default: do not leave its firewall include or
