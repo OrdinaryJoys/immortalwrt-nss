@@ -26,9 +26,9 @@
  	reset_control_assert(wcss->wcss_reset);
  
 +err_qdss:
++	qcom_q6v5_unprepare(&wcss->q6v5);
 +	if (wcss->qdss_clk)
 +		clk_disable_unprepare(wcss->qdss_clk);
-+	qcom_q6v5_unprepare(&wcss->q6v5);
 +
  	return ret;
  }

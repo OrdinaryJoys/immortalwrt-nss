@@ -1,0 +1,30 @@
+From: AX6 Deep Audit <audit@ax6.local>
+Subject: [PATCH] frontends/nss: raise CONN_STATS_SYNC_MANY period from 1s to 3s
+
+NSS firmware CONN_STATS_SYNC_MANY sweeps the full connection table (~45-47
+chunks/round) regardless of active flow count. Raising the period from 1000ms
+to 3000ms cuts control-plane traffic and CPU0 nss_queue0 sirq by ~66.7% while
+remaining 10x-20x faster than minimum conntrack UDP/TCP timeouts (30s-7440s).
+---
+--- a/frontends/nss/ecm_nss_ipv4.c
++++ b/frontends/nss/ecm_nss_ipv4.c
+@@ -103,7 +103,7 @@
+ #include "ecm_front_end_ipv4.h"
+ #include "ecm_ipv4.h"
+ 
+-#define ECM_NSS_IPV4_STATS_SYNC_PERIOD msecs_to_jiffies(1000)
++#define ECM_NSS_IPV4_STATS_SYNC_PERIOD msecs_to_jiffies(3000)
+ #define ECM_NSS_IPV4_STATS_SYNC_UDELAY 4000	/* Delay for 4 ms */
+ 
+ int ecm_nss_ipv4_no_action_limit_default = 250;		/* Default no-action limit. */
+--- a/frontends/nss/ecm_nss_ipv6.c
++++ b/frontends/nss/ecm_nss_ipv6.c
+@@ -108,7 +108,7 @@
+ #include "ecm_front_end_ipv6.h"
+ #include "ecm_ipv6.h"
+ 
+-#define ECM_NSS_IPV6_STATS_SYNC_PERIOD msecs_to_jiffies(1000)
++#define ECM_NSS_IPV6_STATS_SYNC_PERIOD msecs_to_jiffies(3000)
+ #define ECM_NSS_IPV6_STATS_SYNC_UDELAY 4000	/* Delay for 4ms */
+ 
+ int ecm_nss_ipv6_no_action_limit_default = 250;		/* Default no-action limit. */

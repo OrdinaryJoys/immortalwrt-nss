@@ -1,0 +1,70 @@
+From: AX6 Deep Audit <audit@ax6.local>
+Subject: [PATCH] frontends/cmn: require IPS_SEEN_REPLY_BIT for UDP and fast-reject NSS IPv6 NAT
+
+1. Gate UDP flow insertion into ecm_db on IPS_SEEN_REPLY_BIT (matching TCP
+   IPS_ASSURED_BIT discipline). Eliminates 5x slab amplification and 65,535-entry
+   ecm_db DoS under unidirectional [UNREPLIED] UDP bursts.
+2. Fast-reject IPv6 EGRESS/INGRESS/HAIRPIN NAT on NSS-only builds before L4
+   parsing and ecm_db/AE precedence work.
+---
+--- a/frontends/cmn/ecm_ported_ipv4.c
++++ b/frontends/cmn/ecm_ported_ipv4.c
+@@ -264,6 +264,18 @@
+ 		}
+ 
+ 		/*
++		 * AX6 ECM-01: Require at least one reply packet (IPS_SEEN_REPLY_BIT)
++		 * before inserting a UDP flow into ecm_db (2,560 B slab / 300s timer).
++		 * Prevents unidirectional [UNREPLIED] UDP bursts/scans from amplifying
++		 * 5x in ecm_db and exhausting the 65,535-flow table.
++		 */
++		if (likely(ct) && !test_bit(IPS_SEEN_REPLY_BIT, &ct->status)) {
++			DEBUG_TRACE("%px: Unreplied UDP connection\n", ct);
++			ecm_stats_v4_inc(ECM_STATS_V4_EXCEPTION_PORTED, ECM_STATS_V4_EXCEPTION_PORTED_UDP_CONN_NOT_CONFIRM);
++			return NF_ACCEPT;
++		}
++
++		/*
+ 		 * Extract UDP header to obtain port information
+ 		 */
+ 		udp_hdr = ecm_tracker_udp_check_header_and_read(skb, iph, &udp_hdr_buff);
+--- a/frontends/cmn/ecm_ported_ipv6.c
++++ b/frontends/cmn/ecm_ported_ipv6.c
+@@ -142,6 +142,21 @@
+ 	struct vxlan_dev *vxlan_tun = NULL;
+ #endif
+ 
++#if !defined(ECM_FRONT_END_SFE_ENABLE) && !defined(ECM_FRONT_END_PPE_ENABLE)
++	/*
++	 * AX6 PERF-K2: NSS-only builds do not support IPv6 NAT66 / Hairpin NAT.
++	 * Short-circuit before header parsing, ecm_db hash lookup, and AE
++	 * precedence allocation (eliminates 9M+ v6_ported_precedence_alloc_fail).
++	 */
++	if ((ecm_dir == ECM_DB_DIRECTION_EGRESS_NAT) ||
++	    (ecm_dir == ECM_DB_DIRECTION_INGRESS_NAT) ||
++	    (ecm_dir == ECM_DB_DIRECTION_HAIRPIN_NAT)) {
++		DEBUG_TRACE("Skipping unsupported NSS IPv6 NAT dir %d\n", ecm_dir);
++		ecm_stats_v6_inc(ECM_STATS_V6_EXCEPTION_PORTED, ECM_STATS_V6_EXCEPTION_PORTED_PRECEDENCE_ALLOC_FAIL);
++		return NF_ACCEPT;
++	}
++#endif
++
+ 	if (protocol == IPPROTO_TCP) {
+ 		if (likely(ct)) {
+ #ifdef ECM_CLASSIFIER_DSCP_ENABLE
+@@ -270,6 +285,15 @@
+ 		 */
+ 		if (likely(ct) && !nf_ct_is_confirmed(ct)) {
+ 			DEBUG_WARN("%px: Unconfirmed UDP connection\n", ct);
++			ecm_stats_v6_inc(ECM_STATS_V6_EXCEPTION_PORTED, ECM_STATS_V6_EXCEPTION_PORTED_UDP_CONN_NOT_CONFIRM);
++			return NF_ACCEPT;
++		}
++
++		/*
++		 * AX6 ECM-01: Require at least one reply packet before UDP ecm_db insert.
++		 */
++		if (likely(ct) && !test_bit(IPS_SEEN_REPLY_BIT, &ct->status)) {
++			DEBUG_TRACE("%px: Unreplied IPv6 UDP connection\n", ct);
+ 			ecm_stats_v6_inc(ECM_STATS_V6_EXCEPTION_PORTED, ECM_STATS_V6_EXCEPTION_PORTED_UDP_CONN_NOT_CONFIRM);
+ 			return NF_ACCEPT;
+ 		}

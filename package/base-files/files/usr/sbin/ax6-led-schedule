@@ -207,12 +207,20 @@ status() {
 }
 
 daemon() {
-	trap 'led_restore; exit 0' INT TERM
+	STOP_REQUESTED=0
+	SLEEP_PID=
+	trap 'STOP_REQUESTED=1; [ -n "${SLEEP_PID:-}" ] && kill "$SLEEP_PID" 2>/dev/null || true' HUP INT TERM
 	apply
-	while :; do
-		sleep "${AX6_LED_INTERVAL:-30}"
+	while [ "$STOP_REQUESTED" -eq 0 ]; do
+		sleep "${AX6_LED_INTERVAL:-30}" &
+		SLEEP_PID=$!
+		wait "$SLEEP_PID" 2>/dev/null || true
+		SLEEP_PID=
+		[ "$STOP_REQUESTED" -eq 0 ] || break
 		apply
 	done
+	led_restore
+	exit 0
 }
 
 case "$1" in
