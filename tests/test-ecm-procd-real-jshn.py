@@ -27,11 +27,11 @@ JSHN = Path(os.environ['ECM_TEST_JSHN_BIN']).resolve()
 SHELL_LIB = Path(os.environ['ECM_TEST_JSHN_SH']).resolve()
 assert JSHN.is_file() and os.access(JSHN, os.X_OK), JSHN
 assert hashlib.sha256(SHELL_LIB.read_bytes()).hexdigest() == '89fb5871dc9f02e952168da2dd311286d5a2fdd4dd39558557611063129c4fec', 'pinned jshn shell drift'
-assert 'PKG_SOURCE_VERSION:=7677b7a4f3a46f68e6f5ba6818f7b72fdd7dbaa0' in (ROOT / 'package/libs/libubox/Makefile').read_text(), 'libubox source lock drift'
-assert 'PKG_SOURCE_VERSION:=74bfbee8adb8162ee3f1427905af06836f332a37' in (ROOT / 'package/system/procd/Makefile').read_text(), 'procd daemon source lock drift'
+assert 'PKG_SOURCE_VERSION:=184418767364cacbab01525b533a8717d5e117e1' in (ROOT / 'package/libs/libubox/Makefile').read_text(), 'libubox source lock drift'
+assert 'PKG_SOURCE_VERSION:=e9c33ebee813ec41021537ec912969db541d8665' in (ROOT / 'package/system/procd/Makefile').read_text(), 'procd daemon source lock drift'
 BUILD_REPORT_PATH = Path(os.environ['ECM_TEST_JSHN_BUILD_REPORT']).resolve()
 BUILD_REPORT = json.loads(BUILD_REPORT_PATH.read_text())
-assert BUILD_REPORT['source_commit'] == '7677b7a4f3a46f68e6f5ba6818f7b72fdd7dbaa0', 'build source lock drift'
+assert BUILD_REPORT['source_commit'] == '184418767364cacbab01525b533a8717d5e117e1', 'build source lock drift'
 assert BUILD_REPORT['binary_sha256'] == hashlib.sha256(JSHN.read_bytes()).hexdigest(), 'native binary/report mismatch'
 assert BUILD_REPORT['shell_sha256'] == hashlib.sha256(SHELL_LIB.read_bytes()).hexdigest(), 'jshn shell/report mismatch'
 assert BUILD_REPORT['json_c_version'], 'missing host json-c identity'
@@ -188,8 +188,8 @@ case('nested trigger callback returns one despite correct full payload', probe_n
 identity = {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
             for path in (INIT, PROCD, SHELL_LIB, JSHN, BUILD_REPORT_PATH)}
 report = {
-    'source_root': str(ROOT), 'shell': SHELL, 'libubox_pin': '7677b7a4f3a46f68e6f5ba6818f7b72fdd7dbaa0',
-    'daemon_pin_audited_not_executed': '74bfbee8adb8162ee3f1427905af06836f332a37',
+    'source_root': str(ROOT), 'shell': SHELL, 'libubox_pin': '184418767364cacbab01525b533a8717d5e117e1',
+    'daemon_pin_audited_not_executed': 'e9c33ebee813ec41021537ec912969db541d8665',
     'json_c_host_version': BUILD_REPORT['json_c_version'], 'sha256': identity,
     'native_binary_build_report': BUILD_REPORT,
     'native_binary_build_report_path': str(BUILD_REPORT_PATH),
