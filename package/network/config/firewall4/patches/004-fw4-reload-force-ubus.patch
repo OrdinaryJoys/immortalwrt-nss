@@ -1,0 +1,38 @@
+diff --git a/root/sbin/fw4 b/root/sbin/fw4
+index a8e6148..d844ab9 100755
+--- a/root/sbin/fw4
++++ b/root/sbin/fw4
+@@ -27,7 +27,9 @@ start() {
+ 			reload)
+ 				[ ! -f $STATE ] && die "The fw4 firewall does not appear to be loaded."
+ 
+-				# Reload ubus state only after saving the active state below.
++				# Keep the live state intact for failure rollback, but force a
++				# fresh ubus snapshot while rendering this reload.
++				FW4_FORCE_RELOAD=1
+ 			;;
+ 		esac
+ 
+@@ -42,7 +44,8 @@ start() {
+ 
+ 		# Render into a staged file; the ucode writer must not touch the live
+ 		# state before the ruleset has been committed to nftables.
+-		FW4_STATEFILE="$staged" ACTION=start utpl -S $MAIN > "$batch"
++		FW4_STATEFILE="$staged" FW4_FORCE_RELOAD="${FW4_FORCE_RELOAD:-0}" \
++			ACTION=start utpl -S $MAIN > "$batch"
+ 		result=$?
+ 		if [ "$result" -eq 0 ]; then
+ 			nft $VERBOSE -f "$batch"
+diff --git a/root/usr/share/ucode/fw4.uc b/root/usr/share/ucode/fw4.uc
+index 12667fc..b0b3cf0 100644
+--- a/root/usr/share/ucode/fw4.uc
++++ b/root/usr/share/ucode/fw4.uc
+@@ -746,7 +746,7 @@ return {
+ 	load: function(use_statefile) {
+ 		let self = this;
+ 
+-		this.state = use_statefile ? this.read_state() : null;
++		this.state = (use_statefile && getenv("FW4_FORCE_RELOAD") != "1") ? this.read_state() : null;
+ 
+ 		this.cursor = uci.cursor();
+ 		this.cursor.load("firewall");

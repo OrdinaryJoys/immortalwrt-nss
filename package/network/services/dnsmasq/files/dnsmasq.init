@@ -21,6 +21,7 @@ BASEDHCPSTAMPFILE="/var/run/dnsmasq"
 DHCPBOGUSHOSTNAMEFILE="/usr/share/dnsmasq/dhcpbogushostname.conf"
 RFC6761FILE="/usr/share/dnsmasq/rfc6761.conf"
 DHCPSCRIPT="/usr/lib/dnsmasq/dhcp-script.sh"
+RESOLVCONF="/tmp/resolv.conf.d/resolv.conf"
 DHCPSCRIPT_DEPENDS="/usr/share/libubox/jshn.sh /usr/bin/jshn /bin/ubus /usr/bin/env"
 
 DNSMASQ_DHCP_VER=4
@@ -180,8 +181,16 @@ append_connmark_allowlist() {
 	xappend "--connmark-allowlist=$1"
 }
 
+# An interface that is not up has no layer 3 device. The device of its
+# configuration is the same one for most protocols, and with the name of the
+# interface in its place dnsmasq would not leave out a notinterface entry.
+listen_device() {
+	network_get_device "$1" "$2" || network_get_physdev "$1" "$2" ||
+		eval "$1=\$2"
+}
+
 append_interface() {
-	network_get_device ifname "$1" || ifname="$1"
+	listen_device ifname "$1"
 	xappend "--interface=$ifname"
 }
 
@@ -190,7 +199,7 @@ append_listenaddress() {
 }
 
 append_notinterface() {
-	network_get_device ifname "$1" || ifname="$1"
+	listen_device ifname "$1"
 	xappend "--except-interface=$ifname"
 }
 
@@ -365,7 +374,7 @@ dhcp_host_add() {
 
 	config_get_bool dns "$cfg" dns 0
 	[ "$dns" = "1" ] && [ -n "$ip" ] && [ -n "$name" ] && {
-		echo "$ip $name${DOMAIN:+.$DOMAIN}" >> "$HOSTFILE_TMP"
+		echo "$ip $name${DOMAIN:+.$DOMAIN $name}" >> "$HOSTFILE_TMP"
 	}
 
 	config_get mac "$cfg" mac
@@ -576,8 +585,8 @@ dhcp_add() {
 	config_get_bool dynamicdhcpv4 "$cfg" dynamicdhcpv4 $dynamicdhcp
 	config_get_bool dynamicdhcpv6 "$cfg" dynamicdhcpv6 $dynamicdhcp
 
-	config_get dhcpv4 "$cfg" dhcpv4
-	config_get dhcpv6 "$cfg" dhcpv6
+	config_get dhcpv4 "$cfg" dhcpv4 disabled
+	config_get dhcpv6 "$cfg" dhcpv6 disabled
 
 	config_get ra "$cfg" ra
 	config_get ra_management "$cfg" ra_management
@@ -903,14 +912,22 @@ dnsmasq_ipset_add() {
 	xappend "--nftset=$domains/$nftsets"
 }
 
+dnsmasq_resolvconf_link()
+{
+	[ "$(readlink /tmp/resolv.conf)" = "$RESOLVCONF" ] ||
+		ln -sf "$RESOLVCONF" /tmp/resolv.conf
+}
+
 dnsmasq_start()
 {
 	local cfg="$1"
-	local disabled user_dhcpscript logfacility
+	local disabled user_dhcpscript logfacility vrf
 	local resolvfile resolvdir localuse=1
 
 	config_get_bool disabled "$cfg" disabled 0
 	[ "$disabled" -gt 0 ] && return 0
+
+	config_get vrf "$cfg" vrf
 
 	# reset list of DOMAINS, DNS servers and EXTRA mounts (for each dnsmasq instance)
 	DNS_SERVERS=""
@@ -919,7 +936,6 @@ dnsmasq_start()
 	CONFIGFILE="${BASECONFIGFILE}.${cfg}"
 	CONFIGFILE_TMP="${CONFIGFILE}.$$"
 	HOSTFILE="${BASEHOSTFILE}.${cfg}"
-	HOSTFILE_TMP="${HOSTFILE}.$$"
 	HOSTFILE_DIR="$(dirname "$HOSTFILE")"
 	BASEDHCPSTAMPFILE_CFG="${BASEDHCPSTAMPFILE}.${cfg}"
 
@@ -929,7 +945,15 @@ dnsmasq_start()
 	mkdir -p "$(dirname "$CONFIGFILE")"
 	mkdir -p "$HOSTFILE_DIR"
 	mkdir -p /var/lib/misc
-	chown dnsmasq:dnsmasq /var/run/dnsmasq
+	chown root:dnsmasq /var/run/dnsmasq
+	chmod 0775 /var/run/dnsmasq
+
+	# a dotfile, which is ignored by the dnsmasq instances watching
+	# HOSTFILE_DIR, under a name nobody else can create first: odhcpd
+	# writes its hosts files to the same directory
+	HOSTFILE_TMP="$(mktemp "${HOSTFILE_DIR}/.$(basename "$HOSTFILE").XXXXXX")" ||
+		return 1
+	chmod 0644 "$HOSTFILE_TMP"
 
 	echo "# auto-generated config file from /etc/config/dhcp" > "$CONFIGFILE_TMP"
 	echo "# auto-generated config file from /etc/config/dhcp" > "$HOSTFILE_TMP"
@@ -1051,6 +1075,8 @@ dnsmasq_start()
 		config_list_foreach "$cfg" "connmark_allowlist" append_connmark_allowlist
 	}
 
+	# AX6 keeps the boot-time wildcard-listening instance (see boot note);
+	# the interface-trigger reload applies the full interface/DHCP scope.
 	[ -n "$BOOT" ] || {
 		config_list_foreach "$cfg" "interface" append_interface
 		config_list_foreach "$cfg" "notinterface" append_notinterface
@@ -1060,7 +1086,7 @@ dnsmasq_start()
 		xappend "--addn-hosts=$HOSTFILE"
 		append EXTRA_MOUNT "$HOSTFILE"
 	else
-		xappend "--addn-hosts=$HOSTFILE_DIR"
+		xappend "--hostsdir=$HOSTFILE_DIR"
 		append EXTRA_MOUNT "$HOSTFILE_DIR"
 	fi
 	config_list_foreach "$cfg" "addnhosts" append_addnhosts
@@ -1251,15 +1277,17 @@ dnsmasq_start()
 	mv -f "$HOSTFILE_TMP" "$HOSTFILE"
 
 	[ "$localuse" -gt 0 ] && {
-		rm -f /tmp/resolv.conf
+		rm -f "$RESOLVCONF.$cfg"
 		[ $ADD_LOCAL_DOMAIN -eq 1 ] && [ -n "$DOMAIN" ] && {
-			echo "search $DOMAIN" >> /tmp/resolv.conf
+			echo "search $DOMAIN" >> "$RESOLVCONF.$cfg"
 		}
 		DNS_SERVERS="$DNS_SERVERS 127.0.0.1"
 		[ -e /proc/sys/net/ipv6 ] && DNS_SERVERS="$DNS_SERVERS ::1"
 		for DNS_SERVER in $DNS_SERVERS ; do
-			echo "nameserver $DNS_SERVER" >> /tmp/resolv.conf
+			echo "nameserver $DNS_SERVER" >> "$RESOLVCONF.$cfg"
 		done
+		mv -f "$RESOLVCONF.$cfg" "$RESOLVCONF"
+		dnsmasq_resolvconf_link
 	}
 
 	config_list_foreach "$cfg" addnmount append_extramount
@@ -1270,12 +1298,15 @@ dnsmasq_start()
 	[ -n "$user_dhcpscript" ] && procd_set_param env USER_DHCPSCRIPT="$user_dhcpscript"
 	procd_set_param respawn
 
+	[ -n "$vrf" ] && procd_set_param vrf "$vrf"
+
 	local instance_ifc instance_netdev
 	config_get instance_ifc "$cfg" interface
 	[ -n "$instance_ifc" ] && network_get_device instance_netdev "$instance_ifc" &&
 		[ -n "$instance_netdev" ] && procd_set_param netdev $instance_netdev
 
 	procd_add_jail dnsmasq ubus log
+	procd_set_param capabilities /etc/capabilities/dnsmasq.json
 	procd_add_jail_mount $CONFIGFILE $DHCPBOGUSHOSTNAMEFILE $DHCPSCRIPT $DHCPSCRIPT_DEPENDS
 	procd_add_jail_mount $EXTRA_MOUNT $RFC6761FILE $TRUSTANCHORSFILE
 	procd_add_jail_mount $dnsmasqconffile $dnsmasqconfdir $resolvdir $user_dhcpscript
@@ -1318,17 +1349,39 @@ dnsmasq_dns_redirect()
 	nft add rule inet dnsmasq prerouting "meta nfproto { ipv4, ipv6 } $dns_scope udp dport 53 counter redirect to :$dns_port comment \"DNSMASQ HIJACK\""
 }
 
+# Does this host resolve through the instance?
+dnsmasq_localuse()
+{
+	local noresolv resolvfile localuse=1
+
+	config_get_bool noresolv "$1" noresolv 0
+	config_get resolvfile "$1" resolvfile /tmp/resolv.conf.d/resolv.conf.auto
+
+	[ "$noresolv" = 0 ] && [ "$resolvfile" != "/tmp/resolv.conf.d/resolv.conf.auto" ] && localuse=0
+	config_get_bool localuse "$1" localuse "$localuse"
+	[ "$localuse" -gt 0 ]
+}
+
 dnsmasq_stop()
 {
 	local cfg="$1"
-	local noresolv resolvfile localuse=1
+	local others=""
 
-	config_get_bool noresolv "$cfg" noresolv 0
-	config_get resolvfile "$cfg" "resolvfile"
+	# When only one of several instances is stopped, another one that
+	# this host resolves through may still be running.
+	[ -n "$instance" ] && {
+		check_other() {
+			[ "$1" != "$cfg" ] && dnsmasq_localuse "$1" &&
+				service_running "$1" && others=1
+		}
+		config_foreach check_other dnsmasq
+	}
 
-	[ "$noresolv" = 0 ] && [ "$resolvfile" != "/tmp/resolv.conf.d/resolv.conf.auto" ] && localuse=0
-	config_get_bool localuse "$cfg" localuse "$localuse"
-	[ "$localuse" -gt 0 ] && ln -sf "/tmp/resolv.conf.d/resolv.conf.auto" /tmp/resolv.conf
+	dnsmasq_localuse "$cfg" && [ -z "$others" ] && {
+		ln -sf resolv.conf.auto "$RESOLVCONF.$cfg"
+		mv -f "$RESOLVCONF.$cfg" "$RESOLVCONF"
+		dnsmasq_resolvconf_link
+	}
 
 	rm -f ${BASEDHCPSTAMPFILE}.${cfg}.*.dhcp
 }
@@ -1347,18 +1400,62 @@ add_interface_trigger()
 	config_get_bool ignore "$1" ignore 0
 	network_get_device ifname "$interface" || ignore=0
 
-	[ -n "$interface" ] && [ $ignore -eq 0 ] && procd_add_interface_trigger "interface.*" "$interface" /etc/init.d/dnsmasq reload
+	[ -n "$interface" ] && [ $ignore -eq 0 ] && trigger_interfaces="$trigger_interfaces $interface"
+}
+
+add_listen_trigger()
+{
+	local interface interfaces notinterfaces ifname
+
+	# The device of a listed interface is looked up when the configuration
+	# is written. Write it again once an interface that was not up is.
+	config_get interfaces "$1" interface
+	config_get notinterfaces "$1" notinterface
+	for interface in $interfaces $notinterfaces; do
+		network_get_device ifname "$interface" ||
+			trigger_interfaces="$trigger_interfaces $interface"
+	done
+}
+
+add_vrf_trigger()
+{
+	local vrf interface
+
+	config_get vrf "$1" vrf
+	[ -n "$vrf" ] || return 0
+
+	# The interfaces of the instance may have no dhcp section, and
+	# without interfaces any interface has to start it.
+	config_get interface "$1" interface
+	[ -n "$interface" ] || vrf_trigger=1
+	trigger_interfaces="$trigger_interfaces $interface"
 }
 
 service_triggers()
 {
+	local trigger_interfaces vrf_trigger interface
+
 	procd_add_reload_trigger "dhcp" "system"
 
 	config_load dhcp
 	config_foreach add_interface_trigger dhcp
 	config_foreach add_interface_trigger relay
+	config_foreach add_listen_trigger dnsmasq
+	config_foreach add_vrf_trigger dnsmasq
+
+	for interface in $(printf '%s\n' $trigger_interfaces | sort -u); do
+		procd_add_interface_trigger "interface.*" "$interface" /etc/init.d/dnsmasq reload
+	done
+
+	# A VRF instance may have no interface section; the first interface
+	# that comes up starts it through this trigger.
+	[ -n "$vrf_trigger$BOOT" ] &&
+		procd_add_raw_trigger "interface.*.up" 2000 /etc/init.d/dnsmasq reload
 }
 
+# AX6 keeps the fork's boot behavior: start_service starts the default
+# instance at boot (and interface triggers reload it once addresses exist).
+# Upstream 9e9dfceb defers the start to the interface triggers instead.
 boot()
 {
 	BOOT=1

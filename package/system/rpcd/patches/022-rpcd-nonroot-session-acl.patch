@@ -1,0 +1,147 @@
+From 469d7852316ef692805396d8af744ec43604b842 Mon Sep 17 00:00:00 2001
+From: Julius Bairaktaris <julius@bairaktaris.de>
+Date: Fri, 7 Aug 2026 01:07:05 +0200
+Subject: [PATCH] session: enforce session ACLs for non-root ubus callers
+
+Reaching rpcd over ubus is treated as authorisation: rpc_file_access()
+and its three uci.c siblings return true outright when a request
+carries no ubus_rpc_session, and rc, sys and iwinfo never look at a
+session at all. That holds only while ubusd's uid 0 exemption is the
+sole way in. Once a /usr/share/acl.d entry lets a non-root uid reach
+the file object, "no session" means read, write and exec as root.
+
+Check every incoming call from the libubus pre-invoke callback: a
+caller ubusd reports as non-root must satisfy the session ACL the ubus
+proxies already check - rpc_session_access(sid, "ubus", object,
+method) - with the default session when the request carries no id.
+Callers at uid 0 are unaffected. The callback sees all objects on the
+context, including those of the plugins and ucode scripts.
+
+The session methods that act only on the id handed to them - access,
+destroy, get, login, set and unset - stay open, because they are how a
+caller authenticates and reaches its own session. They carry an
+rpcd-local method tag that the callback tests. A catch-all method entry
+has no name to check and is refused to non-root callers.
+
+This requires the pre_invoke member of struct ubus_context added in
+openwrt/ubus#27.
+
+Assisted-by: Claude:claude-opus-5
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Julius Bairaktaris <julius@bairaktaris.de>
+Link: https://github.com/openwrt/rpcd/pull/38
+Signed-off-by: Robert Marko <robimarko@gmail.com>
+---
+ include/rpcd/session.h |  4 ++++
+ main.c                 |  2 ++
+ session.c              | 52 +++++++++++++++++++++++++++++++++++++-----
+ 3 files changed, 52 insertions(+), 6 deletions(-)
+
+diff --git a/include/rpcd/session.h b/include/rpcd/session.h
+index ee80465..b1b157f 100644
+--- a/include/rpcd/session.h
++++ b/include/rpcd/session.h
+@@ -72,6 +72,10 @@ struct rpc_session_acl {
+ };
+ 
+ int rpc_session_api_init(struct ubus_context *ctx);
++int rpc_session_pre_invoke(struct ubus_context *ctx, struct ubus_object *obj,
++                           const struct ubus_method *method,
++                           struct ubus_request_data *req,
++                           struct blob_attr *msg);
+ 
+ bool rpc_session_access(const char *sid, const char *scope,
+                         const char *object, const char *function);
+diff --git a/main.c b/main.c
+index 824ab4a..5ef82ac 100644
+--- a/main.c
++++ b/main.c
+@@ -119,6 +119,8 @@ int main(int argc, char **argv)
+ 	rpc_rc_api_init(ctx);
+ 	rpc_plugin_api_init(ctx);
+ 
++	ctx->pre_invoke = rpc_session_pre_invoke;
++
+ 	hangup = getenv("RPC_HANGUP");
+ 
+ 	if (!hangup || strcmp(hangup, "1"))
+diff --git a/session.c b/session.c
+index 894189f..61c9699 100644
+--- a/session.c
++++ b/session.c
+@@ -1362,6 +1362,10 @@ rpc_session_from_blob(struct uci_context *uci, struct blob_attr *attr,
+ 	return true;
+ }
+ 
++/* Methods that act only on the session id handed to them; open to non-root
++ * callers so they can log in. libubus and ubusd do not read method tags. */
++#define RPC_SESSION_TAG_OPEN	(1ul << 31)
++
+ int rpc_session_api_init(struct ubus_context *ctx)
+ {
+ 	struct rpc_session *ses;
+@@ -1371,12 +1375,18 @@ int rpc_session_api_init(struct ubus_context *ctx)
+ 		UBUS_METHOD("list",    rpc_handle_list,    sid_policy),
+ 		UBUS_METHOD("grant",   rpc_handle_acl,     acl_policy),
+ 		UBUS_METHOD("revoke",  rpc_handle_acl,     acl_policy),
+-		UBUS_METHOD("access",  rpc_handle_access,  perm_policy),
+-		UBUS_METHOD("set",     rpc_handle_set,     set_policy),
+-		UBUS_METHOD("get",     rpc_handle_get,     get_policy),
+-		UBUS_METHOD("unset",   rpc_handle_unset,   get_policy),
+-		UBUS_METHOD("destroy", rpc_handle_destroy, sid_policy),
+-		UBUS_METHOD("login",   rpc_handle_login,   login_policy),
++		UBUS_METHOD_TAG("access",  rpc_handle_access,  perm_policy,
++		                RPC_SESSION_TAG_OPEN),
++		UBUS_METHOD_TAG("set",     rpc_handle_set,     set_policy,
++		                RPC_SESSION_TAG_OPEN),
++		UBUS_METHOD_TAG("get",     rpc_handle_get,     get_policy,
++		                RPC_SESSION_TAG_OPEN),
++		UBUS_METHOD_TAG("unset",   rpc_handle_unset,   get_policy,
++		                RPC_SESSION_TAG_OPEN),
++		UBUS_METHOD_TAG("destroy", rpc_handle_destroy, sid_policy,
++		                RPC_SESSION_TAG_OPEN),
++		UBUS_METHOD_TAG("login",   rpc_handle_login,   login_policy,
++		                RPC_SESSION_TAG_OPEN),
+ 	};
+ 
+ 	static struct ubus_object_type session_type =
+@@ -1403,6 +1413,36 @@ int rpc_session_api_init(struct ubus_context *ctx)
+ 	return ubus_add_object(ctx, &obj);
+ }
+ 
++int
++rpc_session_pre_invoke(struct ubus_context *ctx, struct ubus_object *obj,
++                       const struct ubus_method *method,
++                       struct ubus_request_data *req, struct blob_attr *msg)
++{
++	const char *sid = RPC_DEFAULT_SESSION_ID;
++	struct blob_attr *cur;
++	size_t rem;
++
++	/* ubusd exempts uid 0 from its own ACLs, so a non-root caller only
++	 * reaches us because a /usr/share/acl.d entry let it through. Hold it
++	 * to the same session ACL the ubus proxies check before forwarding. */
++	if (!req->acl.user || !strcmp(req->acl.user, "root") ||
++	    (method->tags & RPC_SESSION_TAG_OPEN))
++		return 0;
++
++	if (!method->name)
++		return UBUS_STATUS_PERMISSION_DENIED;
++
++	blobmsg_for_each_attr(cur, msg, rem)
++		if (blobmsg_type(cur) == BLOBMSG_TYPE_STRING &&
++		    !strcmp(blobmsg_name(cur), "ubus_rpc_session"))
++			sid = blobmsg_get_string(cur);
++
++	if (!rpc_session_access(sid, "ubus", obj->name, method->name))
++		return UBUS_STATUS_PERMISSION_DENIED;
++
++	return 0;
++}
++
+ bool rpc_session_access(const char *sid, const char *scope,
+                         const char *object, const char *function)
+ {
+-- 
+2.39.5 (Apple Git-154)
+

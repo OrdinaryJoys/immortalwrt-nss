@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "base_commit": "28faf6403792d25b9826043aaf37880624c19568",
-  "upstream_commit": "d99f703e4035d03fbcfbada3cb697db346c2b984",
-  "package_release": 9,
+  "upstream_commit": "469d7852316ef692805396d8af744ec43604b842",
+  "package_release": 10,
   "default_checked_support": false,
   "patches": [
     {
@@ -52,6 +52,10 @@
     {
       "name": "021-checked-journal-exclusive-temporary.patch",
       "sha256": "6951327fc50725b9c7cb2a4105e1f02e96ad0bfa29959a9c52df2334d3f95ec7"
+    },
+    {
+      "name": "022-rpcd-nonroot-session-acl.patch",
+      "sha256": "f39dc99d21e50f33b0122c329381abed1fc17e81c74127c2604fe9ff50ef6b04"
     }
   ],
   "prepared_files": {
@@ -62,18 +66,18 @@
     "include/rpcd/exec.h": "e0a8a63d6af02636e067a076b353b687c5aa358ac9fb8671fa872645bf79829a",
     "include/rpcd/plugin.h": "66caee7f53582767feecd451502004d85fe74df9bcb973196e99b454649c1999",
     "include/rpcd/rc.h": "d84dbabd3fa6f97787726cb931e9610c0c6d375ecf8de25fd06d0098ebdf856e",
-    "include/rpcd/session.h": "d258c6baf7a512168f1231db8dc428c2c3c70ffb575086be8542eec6efbec0c3",
+    "include/rpcd/session.h": "054052811b3e6fd70d9e0d36836c76d1b215297cd2e79e2a80bc61a8ba7163ba",
     "include/rpcd/uci.h": "553f0f8fc2ac89e470834c8a83f0220dbd2319c97ade8fa0529c36363a697513",
     "iwinfo.c": "0fd26292e4239831c08dd042b4322833c04d3334bec07f24fdb9722c0ceafede",
-    "main.c": "032aeb5620cf57a1aa112a0dbe265dc97229cf117b0b3c66675be6feaa43e54d",
+    "main.c": "3961731b716e4111a5b3703b08bafab7de6d576808bd84206f1fba7bf56d647b",
     "plugin.c": "e0dbe9a8d33e2fcf5ec48beefca1682eb01323acdadd63952e11fb42ce4dd034",
     "rc.c": "86358cab44dcad555f36671c87d2020de85437b4c66a148fbc1efae2f9f4203c",
-    "session.c": "78b8778107847ab5314661038b8b2a85883f380ea840c6e4cc13bd533aaafcd3",
+    "session.c": "c13d455d0cbe5db0c0dad58329862c5355676229e17687ce0174750fef4252bd",
     "sys.c": "8419e1b1115b5423b5638c74caecbb4abaf2f63692faf2268f0392adf5c081e5",
     "uci.c": "e27405518ca8d0c2c1e09c881fe1dc93c4314523f64b83ba857656ceb9de9547",
     "ucode.c": "1cfc5a4ab072941a02c21154a4e3361c31956940226a880d43f46791736f9bb0",
     "unauthenticated.json": "f9ffec0554e0dd2e429f7c1fc843393c6bd97c4af843ba8f4c0d1020a7d22a67"
   },
   "exact_files": 18,
-  "claim_boundary": "Official backports plus experimental checked backend, OFF by default. Prior r6 isolated daemon evidence is unchanged; r7-r9 journal/storage/publication repairs have local host tests only. Directory races, durable recovery, frontend and new AX6 target/runtime qualification remain open."
+  "claim_boundary": "Official backports plus experimental checked backend, OFF by default. Prior r6 isolated daemon evidence is unchanged; r7-r9 journal/storage/publication repairs have local host tests only. r10 adds upstream 469d7852 non-root session ACL enforcement via ubus pre_invoke; target build and runtime qualification remain open. Directory races, durable recovery, frontend and new AX6 target/runtime qualification remain open."
 }

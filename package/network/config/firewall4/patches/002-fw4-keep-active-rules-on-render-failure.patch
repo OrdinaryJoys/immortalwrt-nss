@@ -28,7 +28,7 @@
 +		batch=$(mktemp /tmp/fw4-start.XXXXXX) || return 1
 +		saved=$(mktemp /tmp/fw4-state.XXXXXX) || { rm -f "$batch"; return 1; }
 +		if [ -f "$STATE" ]; then
-+			cp -p "$STATE" "$saved" || { rm -f "$batch" "$saved"; return 1; }
++			cp -p "$STATE" "$saved" || { rm -f "$batch" "$saved" "$staged"; return 1; }
 +			had_state=1
 +		fi
 +		rm -f "$STATE"

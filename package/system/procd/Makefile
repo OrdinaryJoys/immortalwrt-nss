@@ -12,9 +12,9 @@ PKG_RELEASE:=1
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL=$(PROJECT_GIT)/project/procd.git
-PKG_MIRROR_HASH:=f57f124eb1f6a0a7100cc9327bc4842d3667f611d789fc4b3e8ea4a18f73955f
-PKG_SOURCE_DATE:=2026-05-22
-PKG_SOURCE_VERSION:=74bfbee8adb8162ee3f1427905af06836f332a37
+PKG_MIRROR_HASH:=eb1b534665a549cb9b7c5075bb70040733daaa3079d8e17076e76b20d90425ba
+PKG_SOURCE_DATE:=2026-12-14
+PKG_SOURCE_VERSION:=e9c33ebee813ec41021537ec912969db541d8665
 CMAKE_INSTALL:=1
 
 PKG_LICENSE:=GPL-2.0
@@ -65,15 +65,15 @@ define Package/procd-ujail
   SECTION:=base
   CATEGORY:=Base system
   DEPENDS:=@KERNEL_NAMESPACES +@KERNEL_UTS_NS +@KERNEL_IPC_NS +@KERNEL_PID_NS \
-	  +libubox +libubus +libuci +libblobmsg-json
+	  +libubox +libubus +libuci +libblobmsg-json +libudebug
   TITLE:=OpenWrt process jail helper
 endef
 
 define Package/procd-seccomp
   SECTION:=base
   CATEGORY:=Base system
-  DEPENDS:=@USE_SECCOMP +libubox +libblobmsg-json
-  TITLE:=OpenWrt process seccomp helper + utrace
+  DEPENDS:=@USE_SECCOMP +ucode +ucode-mod-fs
+  TITLE:=OpenWrt process seccomp helper + trace2seccomp
 endef
 
 define Package/uxc
@@ -130,11 +130,10 @@ define Package/procd-ujail/install
 endef
 
 define Package/procd-seccomp/install
-	$(INSTALL_DIR) $(1)/sbin $(1)/lib
-	$(INSTALL_DATA) $(PKG_INSTALL_DIR)/usr/lib/libpreload-seccomp.so $(1)/lib
-	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/sbin/utrace $(1)/sbin/
-	$(LN) utrace $(1)/sbin/seccomp-trace
-	$(INSTALL_DATA) $(PKG_INSTALL_DIR)/usr/lib/libpreload-trace.so $(1)/lib
+	$(INSTALL_DIR) $(1)/sbin
+	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/sbin/trace2seccomp $(1)/sbin/
+	$(LN) trace2seccomp $(1)/sbin/utrace
+	$(LN) trace2seccomp $(1)/sbin/seccomp-trace
 endef
 
 define Package/uxc/conffiles
