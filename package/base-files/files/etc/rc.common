@@ -153,9 +153,25 @@ extra_command "enabled" "Check if service is started on boot"
 		_procd_ubus_call list
 	}
 
+	# procd kills what is left in an instance's cgroup when the instance
+	# exits. If stop/restart is run by a process inside the service's own
+	# cgroup (e.g. /etc/init.d/dropbear restart over SSH), the shell would
+	# be SIGKILLed before it can start the service again. Move the caller
+	# to the root cgroup before procd_kill. Same approach as OpenWrt PR #26470.
+	# Optional proc/root arguments are for offline tests only.
+	_procd_leave_cgroup() {
+		local service="$1"
+		local proc_cgroup="${2:-/proc/$$/cgroup}"
+		local cgroup_root="${3:-/sys/fs/cgroup}"
+		grep -qs "^0::/services/$service/" "$proc_cgroup" &&
+			{ echo $$ > "$cgroup_root/cgroup.procs"; } 2>/dev/null
+		return 0
+	}
+
 	stop() {
 		procd_lock
 		stop_service "$@"
+		_procd_leave_cgroup "$(basename ${basescript:-$initscript})"
 		procd_kill "$(basename ${basescript:-$initscript})" "$1"
 		if eval "type service_stopped" 2>/dev/null >/dev/null; then
 			service_stopped
