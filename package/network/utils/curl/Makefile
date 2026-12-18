@@ -108,16 +108,6 @@ define Package/libcurl/config
   source "$(SOURCE)/Config.in"
 endef
 
-define Package/libcurl-gnutls
-  $(call Package/curl/Default)
-  SECTION:=libs
-  CATEGORY:=Libraries
-  DEPENDS:=+libgnutls +libidn2 +zlib
-  TITLE+= library (GnuTLS)
-  ABI_VERSION:=$(PKG_ABI_VERSION)
-  VARIANT:=gnutls
-endef
-
 TARGET_CFLAGS += $(FPIC)
 TARGET_LDFLAGS += -Wl,--gc-sections
 
@@ -268,12 +258,5 @@ define Package/libcurl/install
 	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libcurl.so.* $(1)/usr/lib/
 endef
 
-define Package/libcurl-gnutls/install
-	$(INSTALL_DIR) $(1)/usr/lib
-	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libcurl.so.$(PKG_ABI_VERSION).* $(1)/usr/lib/libcurl-gnutls.so.$(PKG_ABI_VERSION)
-	$(LN) libcurl-gnutls.so.$(PKG_ABI_VERSION) $(1)/usr/lib/libcurl-gnutls.so
-endef
-
 $(eval $(call BuildPackage,libcurl))
 $(eval $(call BuildPackage,curl))
-$(eval $(call BuildPackage,libcurl-gnutls))
