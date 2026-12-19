@@ -21,10 +21,18 @@ reload() {
 }
 
 restart() {
+	local restart_rc
+	# C-01 (RT7-H-01): moving the shell out of the service cgroup is not
+	# enough for an interactive SSH restart: closing the old session pty
+	# also sends SIGHUP to this shell. Keep servicing start after stop.
 	trap '' TERM
+	trap '' HUP
 	stop "$@"
 	trap - TERM
 	start "$@"
+	restart_rc=$?
+	trap - HUP
+	return "$restart_rc"
 }
 
 boot() {

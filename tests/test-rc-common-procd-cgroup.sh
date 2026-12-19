@@ -73,4 +73,50 @@ pass 'missing cgroup file is non-fatal'
 _procd_leave_cgroup dropbear "$tmp/in-service.cgroup" "$tmp/no-such-root" || fail 'cgroup write failure returned non-zero'
 pass 'cgroup write failure is non-fatal'
 
+# RT7-H-01: interactive SSH restart also receives SIGHUP when the old pty
+# hangs up; restart() must ignore HUP (and keep ignoring TERM) across
+# stop + start, restore HUP afterwards and preserve start's exit status.
+awk '
+	/^restart\(\)[[:space:]]*\{/ { grab = 1 }
+	grab { print }
+	grab && /^[[:space:]]*}[[:space:]]*$/ { exit }
+' "$rc" > "$tmp/restart.sh"
+[ -s "$tmp/restart.sh" ] || fail 'restart() not found'
+cat > "$tmp/trap-driver.sh" <<'EOS'
+set -u
+. "$1"
+saw_stop=0; saw_start=0; stop_hup=0; stop_term=0; start_hup=0; start_term=0
+stop() {
+	saw_stop=1
+	trap | grep -q HUP && stop_hup=1
+	trap | grep -q TERM && stop_term=1
+}
+start() {
+	saw_start=1
+	trap | grep -q HUP && start_hup=1
+	trap | grep -q TERM && start_term=1
+	return 7
+}
+restart
+rc=$?
+printf '%s %s %s %s %s %s %s\n' "$saw_stop" "$saw_start" "$stop_hup" "$stop_term" "$start_hup" "$start_term" "$rc"
+EOS
+set +e
+out=$(sh "$tmp/trap-driver.sh" "$tmp/restart.sh")
+set -e
+[ "$out" = "1 1 1 1 1 0 7" ] || fail "restart HUP/TERM trap or exit status wrong: $out"
+pass 'restart ignores HUP+TERM through stop/start, restores TERM for start, returns start status'
+# HUP must be back to default after restart (no lingering HUP trap).
+cat > "$tmp/hup-default-driver.sh" <<'EOS'
+set -u
+. "$1"
+stop() { :; }
+start() { :; }
+restart
+if trap | grep -q HUP; then echo trapped; else echo default; fi
+EOS
+out=$(sh "$tmp/hup-default-driver.sh" "$tmp/restart.sh")
+[ "$out" = default ] || fail "HUP trap not restored after restart: $out"
+pass 'HUP trap restored after restart'
+
 printf 'rc-common-procd-cgroup: PASS (%s checks)\n' "$checks"
