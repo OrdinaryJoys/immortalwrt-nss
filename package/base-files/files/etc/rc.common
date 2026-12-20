@@ -22,16 +22,19 @@ reload() {
 
 restart() {
 	local restart_rc
-	# C-01 (RT7-H-01): moving the shell out of the service cgroup is not
-	# enough for an interactive SSH restart: closing the old session pty
-	# also sends SIGHUP to this shell. Keep servicing start after stop.
+	# C-01 (RT7-H-01 / B83-H02): moving the shell out of the service cgroup is
+	# not enough for SSH restarts: closing an interactive pty sends SIGHUP, and
+	# closing a non-interactive SSH pipe sends SIGPIPE if start() writes output.
+	# Keep servicing start after stop.
 	trap '' TERM
 	trap '' HUP
+	trap '' PIPE
 	stop "$@"
 	trap - TERM
 	start "$@"
 	restart_rc=$?
 	trap - HUP
+	trap - PIPE
 	return "$restart_rc"
 }
 
